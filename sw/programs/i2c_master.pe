@@ -1,0 +1,39 @@
+; i2c_master.pe - I2C master, open drain: one byte write per TX word:
+; START, 8 data bits MSB first, read ACK (pushed to RX FIFO: 0 = ACK, 1 = NACK), STOP.
+;
+; Pins:   GPIO 0 = SDA  (OUT_BASE = SET_BASE = IN_BASE = 0)
+;         GPIO 1 = SCL  (side-set, SIDE_BASE = 1; SET_COUNT = 2 covers it for pindirs)
+;         External pull-ups required.
+; OPEN_DRAIN = 1: pin_dir = 1 on both pins, then pin_out 0 pulls the line low
+;                 and pin_out 1 releases it (reads back high via the pull-up).
+;                 SET pins writes bit 1 (SCL) too, but side-set overrides it.
+; Host:   push (byte << 24) (address+R/W or data byte; OUT_RIGHT = 0, MSB first).
+;         pop the ACK bit from bit 0 of the RX word.
+; Timing: 8 ticks per SCL period. CLKDIV 75 -> 800 ktick/s -> 100 kHz SCL.
+; SDA changes on the tick SCL goes low (hold time 0, allowed by I2C); no clock
+; stretching support.
+; Size: 13 words.
+
+.program i2c_master
+.side_set 1
+.config clkdiv 75
+.config open_drain 1
+.config out_base 0, set_base 0, set_count 2, in_base 0, side_base 1
+.config out_right 0, in_right 0
+
+        set pins, 3        side 1     ; release SDA and SCL (bus idle)
+        set pindirs, 3     side 1     ; engine owns both lines (open drain)
+.wrap_target
+        pull               side 1     ; wait for a byte, bus idle
+        set pins, 0        side 1 [3] ; START: SDA falls while SCL high
+        set x, 7           side 0 [3] ; SCL low
+bit:
+        out pins, 1        side 0 [3] ; SDA = data bit while SCL low
+        jmp x--, bit       side 1 [3] ; SCL high: bit valid
+        set pins, 1        side 0 [3] ; release SDA for ACK, SCL low
+        in pins, 1         side 1 [3] ; SCL high, sample ACK
+        push               side 0 [3] ; ACK bit -> RX FIFO, SCL low
+        set pins, 0        side 0 [3] ; SDA low
+        nop                side 1 [3] ; SCL high
+        set pins, 1        side 1 [3] ; STOP: SDA rises while SCL high
+.wrap

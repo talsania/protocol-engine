@@ -1,0 +1,25 @@
+; usb_ls_tx_nrzi.pe - USB low-speed style bit transmitter: bytes from the TX
+; FIFO, LSB first, NRZI coded with bit stuffing (a 0 after six 1s).
+;
+; Pins:   GPIO 0 = line (OUT_BASE = SET_BASE = 0). Single-ended: a real USB
+;         port needs D+/D- driven differentially and SE0 for EOP, which this
+;         demo does not do. Idle (J) is high.
+; Line:   NRZI = 1 (0 toggles, 1 holds), STUFF_EN = 1, STUFF_LEN = 6.
+; Host:   push one byte per word in bits [7:0] (OUT_RIGHT, autopull of 8 bits),
+;         e.g. 0x80 (SYNC) then the packet bytes. Keep the FIFO fed: an empty
+;         FIFO stalls the OUT and the line holds its level.
+; Timing: 1.5 Mbit/s: 4 ticks per bit, CLKDIV = 60e6 / (1.5e6 * 4) = 10.
+;         Stuffed bits take one 'out enc' slot each, so every bit is 4 ticks.
+; Size: 3 words.
+
+.program usb_ls_tx_nrzi
+.config clkdiv 10
+.config out_base 0, set_base 0, set_count 1
+.config out_right 1, autopull 1, pull_thresh 8
+.config nrzi 1, stuff_en 1, stuff_len 6
+
+        set pins, 1             ; idle J
+        set pindirs, 1
+.wrap_target
+        out enc         [3]     ; one line bit (data or stuffed 0) per 4 ticks
+.wrap
