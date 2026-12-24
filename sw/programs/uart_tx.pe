@@ -1,0 +1,29 @@
+; uart_tx.pe - UART transmitter, 8N1, LSB first, 115200 baud @ 60 MHz.
+;
+; Pins:   GPIO 0 = TX (OUT_BASE = SET_BASE = 0), idle high.
+; Host:   push one byte per TX FIFO word in bits [7:0] (OUT_RIGHT, autopull of 8 bits).
+; Timing: 8 engine ticks per bit. CLKDIV = 60e6 / (115200 * 8) = 65.104
+;         (16.8 fixed 0x00411B -> 115195 baud, -0.004 %).
+; Start and stop bits come from SET; data bits from OUT pins. Side-set is not
+; used because it is mandatory on every instruction when SIDE_COUNT > 0 and
+; would fight the OUT on the same pin.
+; COND_SEL resets to tx_not_empty, so the idle loop waits for data with the
+; line high. Size: 8 words.
+
+.program uart_tx
+.config clkdiv 65.104
+.config out_base 0, set_base 0, set_count 1
+.config out_right 1, autopull 1, pull_thresh 8
+.config cond_sel tx_not_empty
+
+        set pins, 1             ; line idle high before enabling the driver
+        set pindirs, 1
+.wrap_target
+        wait 1 cond             ; idle / end of stop bit: wait for a byte (1 tick if ready)
+        set pins, 0     [6]     ; start bit: 7 ticks here ...
+        set x, 7                ; ... + 1 tick = 8
+bitloop:
+        out pins, 1     [6]     ; data bit (autopull fetches the byte on bit 0)
+        jmp x--, bitloop        ; 7 + 1 = 8 ticks per bit
+        set pins, 1     [6]     ; stop bit: 7 ticks + 1 tick of the wait above
+.wrap
