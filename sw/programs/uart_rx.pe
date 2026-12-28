@@ -1,0 +1,26 @@
+; uart_rx.pe - UART receiver, 8N1, LSB first, 115200 baud @ 60 MHz.
+;
+; Pins:   GPIO 0 = RX (IN_BASE = 0).
+; Host:   pops one word per byte; the byte is right-justified in bits [7:0].
+; Timing: 8 engine ticks per bit. CLKDIV = 65.104 (as uart_tx).
+;         After the start edge is seen, set [10] waits 12 ticks to the centre of
+;         data bit 0, then samples every 8 ticks.
+; IN_RIGHT = 1: bits enter at the top, so after 8 bits the byte is in ISR[31:24];
+; 'in null, 24' moves it to [7:0] and brings the count to 32 -> autopush.
+; No framing check: the program just waits for the line to return high.
+; Size: 6 words.
+
+.program uart_rx
+.config clkdiv 65.104
+.config in_base 0
+.config in_right 1, autopush 1, push_thresh 32
+
+.wrap_target
+        wait 0 pin 0            ; start bit edge
+        set x, 7        [10]    ; 1 + 10 + 1 = 12 ticks: centre of bit 0
+bitloop:
+        in pins, 1              ; sample
+        jmp x--, bitloop [6]    ; 8 ticks per bit
+        in null, 24             ; right-justify; ISR count 32 -> autopush
+        wait 1 pin 0            ; wait for the stop bit / idle
+.wrap
